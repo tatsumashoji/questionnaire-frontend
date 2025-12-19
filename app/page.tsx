@@ -17,7 +17,7 @@ const QUESTIONS: string[] = [
   "毎日果物を食べていますか？",
   "週に1回以上ナッツを食べていますか？",
   "週に1回以上ヨーグルトまたはケフィアを食べていますか？",
-  "週に1回以上超加工食品を食べていますか？",
+  "週に1回以上加工食品を食べていますか？",
   "週に1回以上オメガ3脂肪酸食品を食べていますか？",
   "週に1回以上鶏肉を食べていますか？",
   "週に1回以上赤身肉を食べていますか？",
@@ -60,15 +60,22 @@ const QUESTIONS: string[] = [
 ];
 
 type Answer = 0 | 1 | null;
+type SexAnswer = 0 | 1 | null; // 0: 男性, 1: 女性
 
 export default function Home() {
+  const [sex, setSex] = useState<SexAnswer>(null);
+  const [age, setAge] = useState<string>("");
   const [answers, setAnswers] = useState<Answer[]>(Array(QUESTIONS.length).fill(null));
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const answeredCount = answers.filter((a) => a !== null).length;
-  const progress = Math.round((answeredCount / QUESTIONS.length) * 100);
+  const answeredLifestyleCount = answers.filter((a) => a !== null).length;
+  const answeredSex = sex !== null ? 1 : 0;
+  const answeredAge = age.trim() !== "" ? 1 : 0;
+  const totalQuestions = QUESTIONS.length + 2; // 性別 + 年齢 + 52項目
+  const answeredCount = answeredLifestyleCount + answeredSex + answeredAge;
+  const progress = Math.round((answeredCount / totalQuestions) * 100);
 
   const handleAnswerChange = (index: number, value: Answer) => {
     const next = [...answers];
@@ -82,13 +89,28 @@ export default function Home() {
       return;
     }
 
-    const firstUnansweredIndex = answers.findIndex((a) => a === null);
-    if (firstUnansweredIndex !== -1) {
-      setError(`未回答の設問があります（Q${firstUnansweredIndex + 1}）。すべて回答してください。`);
+    if (sex === null) {
+      setError("性別が未回答です（Q1）。選択してください。");
       return;
     }
 
-    const numericAnswers = answers.map((v) => (v === null ? 0 : v)); // 念のため
+    if (age.trim() === "" || Number.isNaN(Number(age))) {
+      setError("年齢が未入力、または数値として不正です（Q2）。正しい年齢を入力してください。");
+      return;
+    }
+
+    const firstUnansweredIndex = answers.findIndex((a) => a === null);
+    if (firstUnansweredIndex !== -1) {
+      // Q1: 性別, Q2: 年齢 なので +3
+      setError(`未回答の設問があります（Q${firstUnansweredIndex + 3}）。すべて回答してください。`);
+      return;
+    }
+
+    const numericAnswersLifestyle = answers.map((v) => (v === null ? 0 : v)); // 念のため
+    const sexValue = sex as 0 | 1;
+    const ageValue = Number(age);
+
+    const payloadAnswers = [sexValue, ageValue, ...numericAnswersLifestyle];
 
     setLoading(true);
     setError(null);
@@ -98,7 +120,7 @@ export default function Home() {
       const res = await fetch(`${API_URL}/predict`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: numericAnswers })
+        body: JSON.stringify({ answers: payloadAnswers })
       });
 
       if (!res.ok) {
@@ -120,16 +142,17 @@ export default function Home() {
       <div className="overlay" />
       <div className="container">
         <header className="header">
-          <h1 className="title">ライフスタイル アンケート</h1>
+          <h1 className="title">簡易版 生物学的年齢測定アンケート</h1>
           <p className="subtitle">
-            食事・睡眠・運動・嗜好など、52項目の質問に「はい / いいえ」で回答してください。結果は機械学習モデルで解析されます。
+            性別・年齢と52項目のライフスタイル質問項目に回答してください。
+            ※ 回答内容および結果は保存されません。
           </p>
         </header>
 
         <section className="card">
           <div className="card-header">
             <div className="progress-label">
-              回答状況：{answeredCount}/{QUESTIONS.length}（{progress}%）
+              回答状況：{answeredCount}/{totalQuestions}（{progress}%）
             </div>
             <div className="progress-bar">
               <div className="progress-fill" style={{ width: `${progress}%` }} />
@@ -137,12 +160,59 @@ export default function Home() {
           </div>
 
           <div className="questions">
+            {/* Q1: 性別 */}
+            <div className="question-row">
+              <div className="question-meta">
+                <span className="question-number">Q1</span>
+                <p className="question-text">性別を選択してください。</p>
+              </div>
+              <div className="answer-buttons">
+                <button
+                  type="button"
+                  className={
+                    "answer-button yes" + (sex === 0 ? " selected" : "")
+                  }
+                  onClick={() => setSex(0)}
+                >
+                  男性
+                </button>
+                <button
+                  type="button"
+                  className={
+                    "answer-button no" + (sex === 1 ? " selected" : "")
+                  }
+                  onClick={() => setSex(1)}
+                >
+                  女性
+                </button>
+              </div>
+            </div>
+
+            {/* Q2: 年齢 */}
+            <div className="question-row">
+              <div className="question-meta">
+                <span className="question-number">Q2</span>
+                <p className="question-text">年齢を入力してください。</p>
+              </div>
+              <div className="answer-buttons">
+                <input
+                  type="number"
+                  min={0}
+                  className="age-input"
+                  value={age}
+                  onChange={(e) => setAge(e.target.value)}
+                  placeholder="例: 45"
+                />
+              </div>
+            </div>
+
+            {/* Q3〜: ライフスタイル52項目 */}
             {QUESTIONS.map((q, index) => {
               const selected = answers[index];
               return (
                 <div key={index} className="question-row">
                   <div className="question-meta">
-                    <span className="question-number">Q{index + 1}</span>
+                    <span className="question-number">Q{index + 3}</span>
                     <p className="question-text">{q}</p>
                   </div>
                   <div className="answer-buttons">
@@ -190,7 +260,7 @@ export default function Home() {
 
             {result !== null && !error && (
               <div className="result-box">
-                <div className="result-label">モデルからの予測結果</div>
+                <div className="result-label">あなたの生物学的年齢</div>
                 <div className="result-value">{result}</div>
               </div>
             )}
@@ -352,6 +422,7 @@ export default function Home() {
           flex: 0 0 auto;
           display: inline-flex;
           gap: 8px;
+          align-items: center;
         }
 
         .answer-button {
@@ -409,6 +480,22 @@ export default function Home() {
           background: linear-gradient(135deg, #f97373, #fb7185);
           color: white;
           border-color: transparent;
+        }
+
+        .age-input {
+          height: 32px;
+          padding: 0 12px;
+          border-radius: 999px;
+          border: 1px solid #d1d5db;
+          font-size: 13px;
+          min-width: 120px;
+          outline: none;
+          transition: border-color 0.15s ease-out, box-shadow 0.15s ease-out;
+        }
+
+        .age-input:focus {
+          border-color: #6366f1;
+          box-shadow: 0 0 0 1px rgba(129, 140, 248, 0.35);
         }
 
         .card-footer {
@@ -499,12 +586,13 @@ export default function Home() {
 
           .question-row {
             flex-direction: column;
-           align-items: flex-start;
+            align-items: flex-start;
           }
 
           .answer-buttons {
             width: 100%;
             justify-content: flex-start;
+            flex-wrap: wrap;
           }
 
           .answer-button {
@@ -524,4 +612,3 @@ export default function Home() {
     </main>
   );
 }
-
